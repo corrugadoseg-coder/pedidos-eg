@@ -143,7 +143,7 @@ tbody tr[class*="prov-"]:hover{filter:brightness(0.97)}
 </style>
 </head>
 <body>
-<div class="cartel-prueba" id="cartel-prueba">VERSIÓN DE PRUEBA — datos de prueba, no es la app real<span id="version-365">365 · v1.1 (2026-10-22)</span></div>
+<div class="cartel-prueba" id="cartel-prueba">VERSIÓN DE PRUEBA — datos de prueba, no es la app real<span id="version-365">365 · v1.4 (2026-12-17)</span></div>
 <script>
 // ¿Version de prueba o real? Se decide por la DIRECCION, asi el mismo archivo sirve para las dos:
 //   .../pedidos-eg/365/  -> PRUEBA: carpeta pedidos/datos-prueba, franja roja, mail sin destinatario
@@ -390,6 +390,10 @@ else document.getElementById("cartel-prueba").style.display = "none";
 <div id="modal-editar" class="modal-bg">
   <div class="modal-box">
     <h3>Editar pedido <span id="modal-ped-num" style="color:#888;font-weight:400"></span></h3>
+    <label id="modal-mat-label">Material</label>
+    <select id="modal-mat" onchange="toggleOtroModal()" style="width:100%;padding:8px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;background:#fff"></select>
+    <input type="text" id="modal-mat-otro" placeholder="Especificar..." style="display:none;width:100%;margin-top:4px;padding:8px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px">
+    <div id="modal-mat-aviso" style="font-size:11px;color:#a06800;margin-top:3px"></div>
     <label>Observaciones</label>
     <textarea id="modal-obs"></textarea>
     <label>Anotaciones</label>
@@ -431,7 +435,7 @@ else document.getElementById("cartel-prueba").style.display = "none";
    - Nunca se inventa una base vacia: si los archivos no existen, se
      bloquea el guardado hasta importar.
    ===================================================================== */
-var VERSION_365 = "365 · v1.3 (2026-11-19)";
+var VERSION_365 = "365 · v1.4 (2026-12-17)";
 // ¿Esta pagina se abrio DENTRO de la ventanita de login de Microsoft? (MSAL la nombra "msal.…")
 // En ese caso NO se arranca la app: la ventana principal tiene que leer la respuesta del login
 // de la direccion (#code=…) y cerrar la ventanita. Si la app arrancara aca, la libreria de login
@@ -1495,10 +1499,16 @@ function addItemRow(data) {
       return "<td style='min-width:150px'>" + inpCli + resultado + "</td>";
     }
     if (c.type === "dropdown") {
-      var opts = c.options.map(function(o) { return "<option" + (o === v ? " selected" : "") + ">" + o + "</option>"; }).join("");
-      var onch = c.key === "Tipo Material" ? " onchange=\"toggleOtro(this)\"" : "";
+      // MATERIAL: arranca vacio y nunca se elige "solo". Si el material guardado (Repetir) no esta
+      // en la lista, se agrega como opcion y queda elegido tal cual, con un aviso.
+      var esMat = c.key === "Tipo Material";
+      var opts = esMat ? opcionesMaterial(c.options, v)
+                       : c.options.map(function(o) { return "<option" + (o === v ? " selected" : "") + ">" + o + "</option>"; }).join("");
+      var onch = esMat ? " onchange=\"toggleOtro(this)\"" : "";
       var extra = "<input type=\"text\" placeholder=\"Especificar...\" style=\"margin-top:4px;display:none\" class=\"otro-input\">";
-      return "<td><select" + onch + ">" + opts + "</select>" + extra + "</td>";
+      var avisoFuera = (esMat && v && c.options.indexOf(v) === -1)
+        ? "<div class=\"mat-aviso\" style=\"font-size:11px;color:#a06800;margin-top:2px\">Material fuera de la lista: se mantiene tal cual.</div>" : "";
+      return "<td><select" + onch + ">" + opts + "</select>" + extra + avisoFuera + "</td>";
     }
     if (c.type === "textarea") return "<td><textarea rows=\"4\">" + v + "</textarea></td>";
     // GRS (cartulina): texto libre con sugerencias de los gramajes ya usados con ese tipo
@@ -1603,6 +1613,70 @@ function toggleOtro(sel) {
   if (sel.value !== "Otro (especificar)") extra.value = "";
 }
 
+/* ===== MATERIAL: nunca elegido "solo" =====
+   Antes el desplegable mostraba la primera opcion de la lista como si estuviera elegida: el
+   autocompletado por N° de caja creia que el material "ya estaba cargado" y no lo completaba, y
+   Repetir pedido caia en la primera opcion si el material guardado no coincidia exacto. */
+function normMat(s) { return String(s || "").replace(/\s+/g, " ").trim().toLowerCase(); }
+// Opciones del desplegable: primero una vacia ("Elegí el material"); si el valor guardado no
+// esta en la lista, se agrega como opcion elegida (nunca se reemplaza por otro).
+function opcionesMaterial(lista, valor) {
+  var v = String(valor || "");
+  var html = "<option value=\"\"" + (v === "" ? " selected" : "") + ">— Elegí el material —</option>";
+  if (v !== "" && lista.indexOf(v) === -1) {
+    html += "<option value=\"" + escHTML(v) + "\" selected>" + escHTML(v) + " (fuera de la lista)</option>";
+  }
+  return html + lista.map(function(o) {
+    return "<option value=\"" + escHTML(o) + "\"" + (o === v ? " selected" : "") + ">" + escHTML(o) + "</option>";
+  }).join("");
+}
+// Material efectivo de una celda del formulario ("" si no se eligio; "Otro" sin texto = "").
+function materialDeCelda(celda) {
+  var sel = celda ? celda.querySelector("select") : null;
+  if (!sel) return "";
+  if (sel.value === "Otro (especificar)") {
+    var ex = celda.querySelector(".otro-input");
+    return ex && ex.value.trim() ? ex.value.trim() : "";
+  }
+  return sel.value;
+}
+// Guardar: todo renglon tiene que tener material elegido.
+function faltaMaterial(items) {
+  for (var i = 0; i < items.length; i++) {
+    if (!String(items[i]["Tipo Material"] || "").trim()) return "Falta elegir el material en el renglón " + (i + 1) + ". No se guardó nada.";
+  }
+  return "";
+}
+// Ultimo pedido (no anulado) del MISMO proveedor que tiene ese N° de caja.
+function ultimoPedidoDeCaja(caja, prov, datos) {
+  var cand = (datos || allData).filter(function(r) {
+    if (String(r.Proveedor || "") !== String(prov || "") || r.Estado === "Anulado") return false;
+    return String(r["N Caja"] || "").split(/[\/,;]/).map(function(x){ return x.trim(); }).indexOf(String(caja).trim()) !== -1;
+  });
+  cand.sort(function(a, b) {
+    var da = parseDate(a.Fecha), db = parseDate(b.Fecha);
+    var ta = da ? da.getTime() : 0, tb = db ? db.getTime() : 0;
+    if (ta !== tb) return tb - ta;
+    return (parseFloat(b.Pedido) || 0) - (parseFloat(a.Pedido) || 0);
+  });
+  return cand[0] || null;
+}
+// Control al guardar: cajas cuyo material es distinto al de la ultima vez (mismo proveedor).
+function materialesDistintos(items, prov) {
+  var avisos = [], vistos = {};
+  items.forEach(function(it) {
+    String(it["N Caja"] || "").split(/[\/,;]/).map(function(x){ return x.trim(); }).filter(Boolean).forEach(function(caja) {
+      var ant = ultimoPedidoDeCaja(caja, prov);
+      if (!ant || vistos[caja]) return;
+      if (normMat(ant["Tipo Material"]) !== normMat(it["Tipo Material"])) {
+        vistos[caja] = true;
+        avisos.push("• Caja " + caja + ": la última vez (pedido " + ant.Pedido + " del " + ant.Fecha + ") fue «" + (ant["Tipo Material"] || "sin material") + "»; ahora «" + it["Tipo Material"] + "».");
+      }
+    });
+  });
+  return avisos;
+}
+
 function autocompleteCaja(input, id) {
   var caja = input.value.trim();
   if (!caja) return;
@@ -1645,6 +1719,12 @@ function autocompleteCaja(input, id) {
   var esCartActual = tipoActivo === "Cartulina";
   var matchDatos = matches.filter(function(r) { return (r["Tipo Articulo"] === "Cartulina") === esCartActual; })[0] || null;
   var prov = document.getElementById("f-proveedor").value;
+  // El MATERIAL se toma solo de un pedido anterior del MISMO proveedor (cada uno tiene su lista)
+  // y que no este anulado. Si no hay, queda vacio para que lo elijan.
+  var matchMat = matches.filter(function(r) {
+    return (r["Tipo Articulo"] === "Cartulina") === esCartActual && String(r.Proveedor || "") === String(prov) && r.Estado !== "Anulado";
+  })[0] || null;
+  var avisoMaterial = "";
   var cols = getColsFor(prov, tipoActivo).filter(function(c) { return !["Pedido", "Fecha", "Estado", "Proveedor"].includes(c.key); });
   var tr = document.getElementById(id);
   if (!tr) return;
@@ -1696,14 +1776,21 @@ function autocompleteCaja(input, id) {
       }
       return;
     }
-    if (!matchDatos || matchDatos[c.key] === undefined || matchDatos[c.key] === "") return;
+    var origen = (c.key === "Tipo Material") ? matchMat : matchDatos;
+    if (!origen || origen[c.key] === undefined || origen[c.key] === "") return;
     // El campo principal de la celda es el primer input/select/textarea.
     var campo = celda.querySelector("select, textarea, input");
     if (!campo) return;
     // SEGURIDAD: si el campo YA tiene un valor cargado por la persona, NO lo pisamos.
     // El autocompletado solo llena lo que esta vacio (evita cambiar medidas sin querer).
-    if (String(campo.value || "").trim() !== "") { huboCampoOcupado = true; return; }
-    var valor = matchDatos[c.key];
+    // El material ahora arranca vacio, asi que si no se eligio, se completa.
+    if (String(campo.value || "").trim() !== "") {
+      if (c.key === "Tipo Material" && normMat(materialDeCelda(celda)) !== normMat(origen[c.key])) {
+        avisoMaterial = " <span style='color:#fff;background:#c0392b;padding:2px 8px;border-radius:6px;font-weight:600'>⚠ Ojo: la última vez esta caja fue «" + escHTML(origen[c.key]) + "» (pedido " + escHTML(origen.Pedido) + ").</span>";
+      }
+      huboCampoOcupado = true; return;
+    }
+    var valor = origen[c.key];
     // Si es un desplegable (select) y el valor no esta entre las opciones,
     // lo agregamos como opcion para poder seleccionarlo igual.
     if (campo.tagName === "SELECT") {
@@ -1719,11 +1806,12 @@ function autocompleteCaja(input, id) {
       }
     }
     campo.value = valor;
+    if (c.key === "Tipo Material") toggleOtro(campo);
   });
   // Si habia campos ya cargados, avisar que NO se pisaron (para que la persona sepa).
   if (huboCampoOcupado) {
     var resAv = tr.querySelector(".cli-result");
-    if (resAv) resAv.innerHTML = (resAv.innerHTML || "") + " <span style='color:#7a5c00;background:#fff8e1;padding:2px 6px;border-radius:5px'>Se respetaron los datos que ya habías cargado (no se sobrescribieron).</span>";
+    if (resAv) resAv.innerHTML = (resAv.innerHTML || "") + " <span style='color:#7a5c00;background:#fff8e1;padding:2px 6px;border-radius:5px'>Se respetaron los datos que ya habías cargado (no se sobrescribieron).</span>" + avisoMaterial;
   }
   // Si la caja tambien figura en el otro registro, sumar aviso al resultado del cliente.
   if (avisoOtro) {
@@ -1776,9 +1864,8 @@ function getItems() {
       }
       var campo = celda.querySelector("select, textarea, input");
       if (!campo) return;
-      if (c.key === "Tipo Material" && campo.value === "Otro (especificar)") {
-        var extra = celda.querySelector(".otro-input");
-        obj[c.key] = extra && extra.value ? extra.value : campo.value;
+      if (c.key === "Tipo Material") {
+        obj[c.key] = materialDeCelda(celda);   // "" si no se eligio (o "Otro" sin especificar)
       } else {
         obj[c.key] = campo.value;
       }
@@ -2126,6 +2213,15 @@ async function guardarPedido(desdeFinalizar) {
   if (!items.length) { showStatus("err", "Agrega al menos un item."); return; }
   var faltaCant = faltaCantidad(items);
   if (faltaCant) { showStatus("err", faltaCant); return; }
+  var faltaMat = faltaMaterial(items);
+  if (faltaMat) { showStatus("err", faltaMat); return; }
+  // CONTROL: si alguna caja va con un material distinto al de la ultima vez (mismo proveedor), preguntar.
+  var difMat = materialesDistintos(items, prov);
+  if (difMat.length && !window.confirm("Ojo: el material es distinto al de la última vez:\n\n" + difMat.join("\n") +
+      "\n\nAceptar = guardar igual\nCancelar = volver y revisar")) {
+    showStatus("err", "No se guardó: revisá el material. " + difMat.join(" "));
+    return;
+  }
   var motivo = motivoNoGuardar();
   if (motivo) { showStatus("err", motivo); estadoBaseEnBadge(); return; }
   // --- Detectar clientes NUEVOS (tienen registro y nombre, pero no numero en la lista) ---
@@ -2496,8 +2592,16 @@ function abrirEditar(id) {
   editId = id;
   var rec = allData.find(function(r){ return String(r.ID) === String(id); });
   if (!rec) return;
-  notasVistas = { obs: String(rec.Observaciones || ""), ano: String(rec.Anotaciones || "") };
+  notasVistas = { obs: String(rec.Observaciones || ""), ano: String(rec.Anotaciones || ""), mat: String(rec["Tipo Material"] || "") };
   document.getElementById("modal-ped-num").textContent = "N° " + (rec.Pedido || "") + " - " + (rec.Cliente || rec["Tipo Material"] || "");
+  // MATERIAL: la lista del proveedor y tipo de ese renglon; si el guardado no esta, se agrega tal cual.
+  var colMat = getColsFor(rec.Proveedor, rec["Tipo Articulo"] || "").filter(function(c){ return c.key === "Tipo Material"; })[0];
+  var listaMat = (colMat && colMat.options) || [];
+  document.getElementById("modal-mat-label").textContent = (colMat && colMat.label) || "Material";
+  document.getElementById("modal-mat").innerHTML = opcionesMaterial(listaMat, notasVistas.mat);
+  document.getElementById("modal-mat-otro").value = "";
+  toggleOtroModal();
+  document.getElementById("modal-mat-aviso").textContent = rec["Material corregido"] ? ("Correcciones anteriores: " + rec["Material corregido"]) : "";
   document.getElementById("modal-obs").value = rec.Observaciones || "";
   document.getElementById("modal-ano").value = rec.Anotaciones || "";
   var st = document.getElementById("modal-status"); st.style.display = "none";
@@ -2508,29 +2612,49 @@ function cerrarEditar() {
   editId = null;
   notasVistas = null;
 }
+function toggleOtroModal() {
+  var esOtro = document.getElementById("modal-mat").value === "Otro (especificar)";
+  document.getElementById("modal-mat-otro").style.display = esOtro ? "block" : "none";
+}
+function materialDelModal() {
+  var v = document.getElementById("modal-mat").value;
+  if (v === "Otro (especificar)") return document.getElementById("modal-mat-otro").value.trim();
+  return v;
+}
+function hoyDMA() { var d = new Date(); return ("0" + d.getDate()).slice(-2) + "/" + ("0" + (d.getMonth() + 1)).slice(-2) + "/" + d.getFullYear(); }
 // Si otra persona cambio las notas de este renglon mientras editabas, muestra las dos versiones y elegis.
 async function guardarNotas(forzar) {
   if (!editId) return;
   var obs = document.getElementById("modal-obs").value;
   var ano = document.getElementById("modal-ano").value;
+  var mat = materialDelModal();
   var btn = document.getElementById("modal-guardar");
   var st = document.getElementById("modal-status");
   var motivo = motivoNoGuardar();
   if (motivo) { st.style.display = "block"; st.style.color = "#c62828"; st.textContent = motivo; return; }
   var id = editId, vistas = notasVistas;
+  // El material no puede quedar vacio (salvo renglones viejos que ya no tenian y no se tocan).
+  if (!mat && vistas && vistas.mat) { st.style.display = "block"; st.style.color = "#c62828"; st.textContent = "Elegí el material (no puede quedar vacío)."; return; }
+  if (!mat && vistas) mat = vistas.mat;
   btn.disabled = true;
   st.style.display = "block"; st.style.color = "#1565c0"; st.textContent = "Guardando...";
   try {
     var res = await operar("pedidos", function(d) {
       var r = d.filter(function(x){ return String(x.ID) === String(id); })[0];
       if (!r) throw new Error("No se encontró ese renglón en SharePoint.");
-      var oActual = String(r.Observaciones || ""), aActual = String(r.Anotaciones || "");
-      if (oActual === obs && aActual === ano) return operar.SIN_CAMBIOS;
-      if (!forzar && vistas && (oActual !== vistas.obs || aActual !== vistas.ano)) {
-        var ec = new Error("conflicto"); ec.conflicto = { obs: oActual, ano: aActual, por: r["Modificado por"] || "" }; throw ec;
+      var oActual = String(r.Observaciones || ""), aActual = String(r.Anotaciones || ""), mActual = String(r["Tipo Material"] || "");
+      if (oActual === obs && aActual === ano && mActual === mat) return operar.SIN_CAMBIOS;
+      if (!forzar && vistas && (oActual !== vistas.obs || aActual !== vistas.ano || mActual !== vistas.mat)) {
+        var ec = new Error("conflicto"); ec.conflicto = { obs: oActual, ano: aActual, mat: mActual, por: r["Modificado por"] || "" }; throw ec;
       }
       r.Observaciones = obs;
       r.Anotaciones = ano;
+      if (mActual !== mat) {
+        // Queda registrado quien corrigio el material, cuando, y cual era antes.
+        var nota = "«" + mActual + "» → «" + mat + "» (" + SESION.nombre + ", " + hoyDMA() + ")";
+        r["Material corregido"] = r["Material corregido"] ? (r["Material corregido"] + " | " + nota) : nota;
+        r["Tipo Material"] = mat;
+      }
       r["Modificado por"] = SESION.nombre;
       r["Modificado el"] = ahoraISO();
     });
@@ -2542,9 +2666,9 @@ async function guardarNotas(forzar) {
     if (e.conflicto) {
       estadoBaseEnBadge();
       var quien = e.conflicto.por || "Otra persona";
-      var elegir = confirm(quien + " cambió las notas de este renglón mientras las editabas.\n\n" +
-        "LO QUE GUARDÓ " + quien.toUpperCase() + ":\nObservaciones: " + (e.conflicto.obs || "(vacío)") + "\nAnotaciones: " + (e.conflicto.ano || "(vacío)") + "\n\n" +
-        "LO TUYO:\nObservaciones: " + (obs || "(vacío)") + "\nAnotaciones: " + (ano || "(vacío)") + "\n\n" +
+      var elegir = confirm(quien + " cambió este renglón mientras lo editabas.\n\n" +
+        "LO QUE GUARDÓ " + quien.toUpperCase() + ":\nMaterial: " + (e.conflicto.mat || "(vacío)") + "\nObservaciones: " + (e.conflicto.obs || "(vacío)") + "\nAnotaciones: " + (e.conflicto.ano || "(vacío)") + "\n\n" +
+        "LO TUYO:\nMaterial: " + (mat || "(vacío)") + "\nObservaciones: " + (obs || "(vacío)") + "\nAnotaciones: " + (ano || "(vacío)") + "\n\n" +
         "Aceptar = guardar lo tuyo (reemplaza lo de " + quien + ")\nCancelar = dejar lo de " + quien);
       btn.disabled = false;
       if (elegir) return guardarNotas(true);
